@@ -8,6 +8,8 @@ import os
 import re
 import sys
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
@@ -26,6 +28,63 @@ logging.basicConfig(
 )
 
 EXIF_DATE_TAGS = {"DateTimeOriginal", "DateTimeDigitized", "DateTime"}
+
+
+class NtfyNotifier:
+    """Optional ntfy error notifier with per-error cooldown to avoid watch-loop spam."""
+
+    def __init__(self, url: str = "", token: str = "", cooldown_sec: int = 3600):
+        self.url = (url or "").strip()
+        self.token = (token or "").strip()
+        self.cooldown_sec = cooldown_sec
+        self._last_error: Optional[str] = None
+        self._last_sent_at: float = 0.0
+        self._in_error_state: bool = False
+
+    def _send(self, title: str, message: str, priority: str = "default", tags: str = "") -> None:
+        if not self.url:
+            return
+        headers = {
+            "Title": title,
+            "Priority": priority,
+        }
+        if tags:
+            headers["Tags"] = tags
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        req = urllib.request.Request(
+            self.url,
+            data=message.encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10):
+                pass
+        except Exception as exc:
+            logging.warning("Failed to send ntfy notification: %s", exc)
+
+    def notify_error(self, message: str, title: str = "Pixel Immich Sync Error") -> None:
+        self._in_error_state = True
+        now = time.monotonic()
+        if message == self._last_error and (now - self._last_sent_at) < self.cooldown_sec:
+            return
+        self._last_error = message
+        self._last_sent_at = now
+        self._send(title=title, message=message, priority="high", tags="warning")
+
+    def notify_recovered(self, message: str = "Watch cycle succeeded; sync recovered.") -> None:
+        if not self._in_error_state:
+            return
+        self._in_error_state = False
+        self._last_error = None
+        self._last_sent_at = 0.0
+        self._send(
+            title="Pixel Immich Sync Recovered",
+            message=message,
+            priority="default",
+            tags="white_check_mark",
+        )
 
 
 def get_date_taken(file_path: str, mtime: float) -> datetime:
@@ -205,6 +264,7 @@ def run_batch(
     dry_run: bool = False,
     limit: Optional[int] = None,
     do_scan: bool = True,
+    notifier: Optional[NtfyNotifier] = None,
 ) -> int:
     """Run one sync batch. Returns number of files pushed."""
     remote_dir = config["remote_dir"]
@@ -347,6 +407,8 @@ def run_batch(
             logging.info("Pushed (%d/%d): %s", pushed_count, len(batch), remote_name)
         except Exception as exc:
             logging.error("Failed to push %s: %s", path, exc)
+            if notifier:
+                notifier.notify_error(f"Failed to push {os.path.basename(path)}: {exc}")
             db.upsert_file(
                 path,
                 size,
@@ -389,6 +451,11 @@ def main() -> None:
     config = load_config(args.config)
     db = SyncDB(config["database_file"])
     adb = ADBPhotosClient(config.get("device_serial", ""))
+    notifier = NtfyNotifier(
+        url=config.get("ntfy_url", ""),
+        token=config.get("ntfy_token", ""),
+        cooldown_sec=config.get("ntfy_cooldown_sec", 3600),
+    )
 
     try:
         if args.status:
@@ -420,23 +487,41 @@ def main() -> None:
                     do_scan = True
                     while True:
                         pushed = run_batch(
-                            config, db, adb, dry_run=args.dry_run, limit=args.limit, do_scan=do_scan
+                            config,
+                            db,
+                            adb,
+                            dry_run=args.dry_run,
+                            limit=args.limit,
+                            do_scan=do_scan,
+                            notifier=notifier,
                         )
                         do_scan = False
                         if pushed == 0:
                             break
+                    notifier.notify_recovered()
                 except Exception as exc:
                     logging.error("Watch cycle error: %s", exc)
+                    notifier.notify_error(f"Watch cycle error: {exc}")
                 time.sleep(interval)
 
         do_scan = not args.no_scan
         while True:
             pushed = run_batch(
-                config, db, adb, dry_run=args.dry_run, limit=args.limit, do_scan=do_scan
+                config,
+                db,
+                adb,
+                dry_run=args.dry_run,
+                limit=args.limit,
+                do_scan=do_scan,
+                notifier=notifier,
             )
             do_scan = False
             if not args.loop or args.dry_run or pushed == 0:
                 break
+    except Exception as exc:
+        logging.error("Fatal sync error: %s", exc)
+        notifier.notify_error(f"Fatal sync error: {exc}")
+        raise
     finally:
         db.close()
 

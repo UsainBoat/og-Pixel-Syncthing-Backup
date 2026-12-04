@@ -9,6 +9,9 @@
     "max_single_file_mb": 10240,
     "poll_interval_sec": 30,
     "upload_timeout_sec": 7200,
+    "ntfy_url": "",
+    "ntfy_token": "",
+    "ntfy_cooldown_sec": 3600,
     "media_extensions": [
         ".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".raw", ".webp", ".gif",
         ".mp4", ".mov", ".m4v", ".mkv", ".avi", ".3gp", ".webm"

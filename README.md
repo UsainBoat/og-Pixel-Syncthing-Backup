@@ -8,6 +8,7 @@ Syncs photos and videos from your Immich library to an OG Google Pixel XL over U
 - **Large Video Protection**: Checks actual `/sdcard` free space before each batch, preserves `min_free_mb` (default 3 GB), and marks any file larger than `max_single_file_mb` as `skipped_too_large` in SQLite so it never stalls the queue.
 - **Crash-Safe SQLite State (`sync_state.db`)**: Tracks `pushed`, `verified_uploaded`, `skipped_too_large`, and `error`.
 - **Watch Mode (`--watch`)**: Continuously polls for new media and syncs automatically in a Docker container.
+- **ntfy Error Alerts**: Optional `ntfy_url` (with optional `ntfy_token` and `ntfy_cooldown_sec`, default 1 hour) sends a ping on errors and a recovery alert once syncing resumes.
 
 ## Setup
 1. Copy `config.example.json` to `config.json` and fill in `source_directory` and `device_serial` (from `adb devices`).
