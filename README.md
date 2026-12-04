@@ -1,57 +1,61 @@
-# og-Pixel-Syncthing-Backup
+# Pixel Immich Sync (Rootless ADB Orchestrator)
 
-A vibe-coded Python script designed to act as a staging mechanism between an Immich photo library and a Syncthing folder. It selects a batch of images from the source, copies them to the destination for synchronization, and logs the process to ensure files are not re-copied in subsequent runs.
+Syncs photos and videos from your Immich library to an OG Google Pixel XL over USB/ADB, triggers Android's MediaStore scanner so Google Photos immediately sees them, polls Google Photos until `Backup complete`, and triggers Google Photos' built-in **Free up space** so only verified-backed-up files are removed from the phone.
 
 ## Features
+- **Rootless**: Works on bootloader-locked OG Pixel XL (`marlin`) using ADB + `uiautomator`.
+- **Photos & Videos**: Supports `.jpg`, `.heic`, `.dng`, `.mp4`, `.mov`, etc.
+- **Large Video Protection**: Checks actual `/sdcard` free space before each batch, preserves `min_free_mb` (default 3 GB), and marks any file larger than `max_single_file_mb` as `skipped_too_large` in SQLite so it never stalls the queue.
+- **Crash-Safe SQLite State (`sync_state.db`)**: Tracks `pushed`, `verified_uploaded`, `skipped_too_large`, and `error`.
+- **Watch Mode (`--watch`)**: Continuously polls for new media and syncs automatically in a Docker container.
 
-*   **Staging Workflow**: Wipes the destination folder at the start of each run to prepare for a new batch.
-*   **Smart Selection**: Prioritizes the **oldest eligible files** first to catch up on backlog.
-*   **History Tracking**: Uses an SQLite database (`backup_log.db`) to remember copied files and prevent duplicates.
-*   **Configurable Limits**: Set a maximum storage size per run (e.g., 1GB) to manage bandwidth/storage on the receiving end.
-*   **Date Filtering**: Only processes images newer than a specified date.
-*   **EXIF Support**: Uses the actual "Date Taken" from image metadata (EXIF) to sort files, falling back to modification time if unavailable.
-
-## Requirements
-
-*   Python 3.x
-*   Pillow (for EXIF data extraction)
-
-## Installation
-
-1.  Clone the repository.
-2.  Install dependencies:
-    ```bash
-    python3 -m venv .venv
-    source .venv/bin/activate
-    pip install -r requirements.txt
-    ```
+## Setup
+1. Copy `config.example.json` to `config.json` and fill in `source_directory` and `device_serial` (from `adb devices`).
+2. Install dependencies:
+   ```bash
+   pip install -r requirements.txt
+   ```
+   Requires `adb` (`android-tools`) on the host or inside the Docker container.
 
 ## Usage
+```bash
+# Check Pixel free space, Google Photos backup status, and DB counts
+python3 sync.py --status
 
-1.  **Configure**: Copy `config.json.example` to `config.json` and edit the paths.
-    ```bash
-    cp config.json.example config.json
-    nano config.json
-    ```
-    
-    *   `source_directory`: Path to your Immich library (read-only).
-    *   `destination_directory`: Path to your Syncthing folder (will be wiped!).
-    *   `max_storage_size_mb`: Max size to copy in one run (MB).
-    *   `oldest_date`: Date in `YYYY-MM-DD` format. Files older than this are ignored.
+# Preview what would be synced without touching the phone
+python3 sync.py --dry-run --limit 10
 
-2.  **Run**: Execute the script.
-    ```bash
-    python3 og_pixel_backup.py
-    ```
+# Test end-to-end with 2 files
+python3 sync.py --limit 2
 
-## Logic
+# Run one batch (up to max_batch_mb)
+python3 sync.py
 
-1.  Reads configuration.
-2.  **Deletes ALL files** in the `destination_directory` (Fresh Start).
-3.  Scans `source_directory` for images.
-4.  Filters files:
-    *   Must be newer than `oldest_date`.
-    *   Must **NOT** have been copied before (checked against `backup_log.db`).
-5.  Sorts candidates by **EXIF Date (Oldest First)**.
-6.  Copies files until `max_storage_size_mb` is reached.
-7.  Updates the database with the copied files.
+# Catch up on the entire backlog batch-by-batch
+python3 sync.py --loop
+
+# Run continuously (polls every 300s)
+python3 -u sync.py --watch
+```
+
+## Docker / Unraid Deployment
+Build the image:
+```bash
+docker build -t pixel-immich-sync .
+```
+
+Run in watch mode with persistent ADB keys (important on Unraid so `/root/.android` isn't wiped on reboot):
+```bash
+docker run -d \
+  --name pixel-immich-sync \
+  --restart unless-stopped \
+  --privileged \
+  -v /dev/bus/usb:/dev/bus/usb \
+  -v /path/to/persistent/.android:/root/.android \
+  -v /path/to/app:/app \
+  -v /path/to/immich/library:/path/to/immich/library \
+  pixel-immich-sync python3 -u sync.py --watch
+```
+
+## Important Note on Existing Quota-Counting Photos
+Google Photos deduplicates identical files. If a photo/video from another device is **already** in Google Photos counting against your quota, re-uploading it from the OG Pixel XL will **not** convert it to free storage unless you delete the quota-counting copy from Google Photos (and empty Google Photos Trash) first.

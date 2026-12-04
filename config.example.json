@@ -1,0 +1,16 @@
+{
+    "source_directory": "/path/to/immich/library/admin",
+    "device_serial": "",
+    "remote_dir": "/sdcard/DCIM/ImmichSync",
+    "database_file": "sync_state.db",
+    "oldest_date": "2018-12-21",
+    "max_batch_mb": 6144,
+    "min_free_mb": 3072,
+    "max_single_file_mb": 10240,
+    "poll_interval_sec": 30,
+    "upload_timeout_sec": 7200,
+    "media_extensions": [
+        ".jpg", ".jpeg", ".png", ".heic", ".heif", ".dng", ".raw", ".webp", ".gif",
+        ".mp4", ".mov", ".m4v", ".mkv", ".avi", ".3gp", ".webm"
+    ]
+}

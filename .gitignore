@@ -1,21 +1,10 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-venv/
-.venv/
-env/
-.env
-
-# Local configuration and database
 config.json
 *.db
-*.sqlite3
-
-# Logs
+*.db-journal
 *.log
-
-# IDEs
-.idea/
-.vscode/
-.DS_Store
+*.tsv
+missing_*.txt
+__pycache__/
+*.py[cod]
+.android/
+.env
